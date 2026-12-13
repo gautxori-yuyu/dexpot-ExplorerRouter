@@ -89,6 +89,9 @@
 
 #define IDS_ERR_DLL_DOWNLOAD    4045
 
+#define IDS_CONFIRM_DEL_SNAP    4053
+#define IDS_CONFIRM_DEL_TITLE   4054
+
 // Desplazamiento para cadenas en inglés (ID Español + 1000)
 #define LANG_OFFSET_EN          1000
 
