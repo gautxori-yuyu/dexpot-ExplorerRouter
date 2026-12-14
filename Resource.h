@@ -7,6 +7,10 @@
 // Opción persistente para Dexpot
 #define OPT_APPLY_STARTUP       6
 
+// Hotkeys registrables en Dexpot SDK
+#define HOTKEY_APPLY_RULES      1
+#define HOTKEY_SHOW_CONFIG      2
+
 // Iconos propios incrustados (IDI_APP_ICON = 100 para ser el icono principal del .exe)
 #define IDI_APP_ICON            100
 #define IDI_ARROW_UP            101
@@ -71,31 +75,32 @@
 #define IDC_BTN_REFRESH_CAP     2004
 #define IDC_BTN_BRING_GROUP     2005
 
-// Controles Diálogo About
+// Controles Diálogo About / Ayuda
 #define IDC_COMBO_LANG          3001
 #define IDC_LBL_ABOUT_DESC      3002
+#define IDC_EDIT_ABOUT_HELP     3003
 
-// menú de la bandeja del sistema
+// Mensajes e IPC
 #define WM_TRAYICON             (WM_USER + 101)
 #define WM_SHOW_CONFIG_EXT      (WM_USER + 102)
+#define CLI_COPYDATA_MAGIC      0x4552434C
 
+// Comandos de menú bandeja y menús contextuales
 #define IDM_TRAY_CONFIG         6001
 #define IDM_TRAY_APPLY          6002
 #define IDM_TRAY_EXIT           6003
 
-#define IDS_TRAY_CONFIG         4042
-#define IDS_TRAY_APPLY          4043
-#define IDS_TRAY_EXIT           4044
-
-#define IDS_ERR_DLL_DOWNLOAD    4045
-
-#define IDS_CONFIRM_DEL_SNAP    4053
-#define IDS_CONFIRM_DEL_TITLE   4054
+#define IDM_CTX_EDIT            6101
+#define IDM_CTX_DELETE          6102
+#define IDM_CTX_COPY            6103
+#define IDM_CTX_EXPORT          6104
+#define IDM_CTX_IMPORT          6105
+#define IDM_CTX_CLOSE_WND       6106
 
 // Desplazamiento para cadenas en inglés (ID Español + 1000)
 #define LANG_OFFSET_EN          1000
 
-// Cadenas de recursos (Español: 4001..4041 | Inglés: 5001..5041)
+// Cadenas de recursos (Español: 4001..4066 | Inglés: 5001..5066)
 #define IDS_APP_TITLE           4001
 #define IDS_BTN_ADD             4002
 #define IDS_BTN_UPDATE          4003
@@ -137,6 +142,11 @@
 #define IDS_CAP_BTN_REFRESH     4039
 #define IDS_CAP_COL_TARGET      4040
 #define IDS_CAP_TARGET_NONE     4041
+#define IDS_TRAY_CONFIG         4042
+#define IDS_TRAY_APPLY          4043
+#define IDS_TRAY_EXIT           4044
+
+#define IDS_ERR_DLL_DOWNLOAD    4045
 
 #define IDS_TIP_BRING_GROUP     4046
 #define IDS_CHK_APPLY_STARTUP   4047
@@ -145,3 +155,19 @@
 #define IDS_BTN_SNAPSHOT        4050
 #define IDS_TIP_SNAPSHOT        4051
 #define IDS_SNAPSHOT_CREATED    4052
+
+#define IDS_CONFIRM_DEL_SNAP    4053
+#define IDS_CONFIRM_DEL_TITLE   4054
+
+#define IDS_CTX_EDIT            4055
+#define IDS_CTX_DELETE          4056
+#define IDS_CTX_COPY            4057
+#define IDS_CTX_EXPORT          4058
+#define IDS_CTX_IMPORT          4059
+#define IDS_CTX_CLOSE_WND       4060
+#define IDS_HK_APPLY_RULES      4061
+#define IDS_HK_SHOW_CONFIG      4062
+#define IDS_ABOUT_HELP_TEXT     4063
+#define IDS_EXPORT_OK           4064
+#define IDS_IMPORT_OK           4065
+#define IDS_FILE_ERR            4066
