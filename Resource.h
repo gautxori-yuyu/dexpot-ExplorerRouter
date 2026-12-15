@@ -88,7 +88,6 @@
 
 // Mensajes e IPC
 #define WM_TRAYICON             (WM_USER + 101)
-#define WM_SHOW_CONFIG_EXT      (WM_USER + 102)
 #define CLI_COPYDATA_MAGIC      0x4552434C
 
 // Comandos de menú bandeja y menús contextuales
@@ -106,7 +105,7 @@
 // Desplazamiento para cadenas en inglés (ID Español + 1000)
 #define LANG_OFFSET_EN          1000
 
-// Cadenas de recursos (Español: 4001..4066 | Inglés: 5001..5066)
+// Cadenas de recursos (Español: 4001..4067 | Inglés: 5001..5067)
 #define IDS_APP_TITLE           4001
 #define IDS_BTN_ADD             4002
 #define IDS_BTN_UPDATE          4003

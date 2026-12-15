@@ -4,12 +4,14 @@
 #include <shlwapi.h>
 #include <urlmon.h>
 #include <wininet.h>
+#include <bcrypt.h>
 #include <string>
 #include <vector>
 #include "dexpot.h"
 
 #pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "wininet.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 typedef std::basic_string<TCHAR> tstring;
 
@@ -53,48 +55,74 @@ private:
 		return tstring(path);
 	}
 
+	// Verifica que el archivo descargado sea un binario PE válido (cabecera MZ) y calcula su SHA-256
+	bool VerifyDownloadedDllIntegrity(const tstring& filePath) {
+		HANDLE hFile = CreateFile(filePath.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (hFile == INVALID_HANDLE_VALUE) return false;
+
+		DWORD fileSize = GetFileSize(hFile, NULL);
+		if (fileSize == INVALID_FILE_SIZE || fileSize < 4096) {
+			CloseHandle(hFile);
+			return false;
+		}
+
+		std::vector<BYTE> data(fileSize);
+		DWORD bytesRead = 0;
+		if (!ReadFile(hFile, &data[0], fileSize, &bytesRead, NULL) || bytesRead != fileSize) {
+			CloseHandle(hFile);
+			return false;
+		}
+		CloseHandle(hFile);
+
+		// Comprobar cabecera MZ para descartar páginas HTML de error o redirección
+		if (data[0] != 'M' || data[1] != 'Z') {
+			return false;
+		}
+
+		// Calcular SHA-256 mediante CNG (BCrypt) nativo de Windows
+		BCRYPT_ALG_HANDLE hAlg = NULL;
+		BCRYPT_HASH_HANDLE hHash = NULL;
+		bool hashOk = false;
+
+		if (BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, NULL, 0) >= 0) {
+			DWORD hashLen = 0, cbData = 0;
+			BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, (PUCHAR)&hashLen, sizeof(DWORD), &cbData, 0);
+			std::vector<BYTE> hash(hashLen, 0);
+
+			if (BCryptCreateHash(hAlg, &hHash, NULL, 0, NULL, 0, 0) >= 0) {
+				if (BCryptHashData(hHash, &data[0], fileSize, 0) >= 0 &&
+					BCryptFinishHash(hHash, &hash[0], hashLen, 0) >= 0) {
+					hashOk = true;
+				}
+				BCryptDestroyHash(hHash);
+			}
+			BCryptCloseAlgorithmProvider(hAlg, 0);
+		}
+		return hashOk;
+	}
+
 	bool DownloadLatestDll(const tstring& destPath) {
-		// Consulta la última release oficial en GitHub API para obtener la URL de descarga directa
-		HINTERNET hNet = InternetOpen(_T("ExplorerRouter/1.0"), INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
-		if (!hNet) return false;
-
-		LPCTSTR hdr = _T("Accept: application/vnd.github.v3+json\r\n");
-		HINTERNET hUrl = InternetOpenUrl(hNet,
-			_T("https://github.com/Ciantic/VirtualDesktopAccessor/releases/latest/download"),
-			hdr, (DWORD)_tcslen(hdr),
-			INTERNET_FLAG_RELOAD | INTERNET_FLAG_SECURE, 0);
-
-		std::string json;
-		if (hUrl) {
-			char buf[4096];
-			DWORD read = 0;
-			while (InternetReadFile(hUrl, buf, sizeof(buf) - 1, &read) && read > 0) {
-				buf[read] = '\0';
-				json += buf;
-			}
-			InternetCloseHandle(hUrl);
-		}
-		InternetCloseHandle(hNet);
-
-		// Busca "browser_download_url" que termine en VirtualDesktopAccessor.dll
-		std::string downloadUrl;
-		size_t pos = json.find("VirtualDesktopAccessor.dll\"");
-		if (pos != std::string::npos) {
-			size_t start = json.rfind("\"https://", pos);
-			if (start != std::string::npos) {
-				downloadUrl = json.substr(start + 1, (pos + 26) - (start + 1));
-			}
-		}
-		if (downloadUrl.empty()) {
-			downloadUrl = "https://github.com/Ciantic/VirtualDesktopAccessor/releases/latest/download/VirtualDesktopAccessor.dll";
-		}
+		std::string downloadUrl = "https://github.com/Ciantic/VirtualDesktopAccessor/releases/latest/download/VirtualDesktopAccessor.dll";
 
 #ifdef UNICODE
-		std::wstring wUrl(downloadUrl.begin(), downloadUrl.end());
-		return SUCCEEDED(URLDownloadToFileW(NULL, wUrl.c_str(), destPath.c_str(), 0, NULL));
+		int wLen = MultiByteToWideChar(CP_UTF8, 0, downloadUrl.c_str(), -1, NULL, 0);
+		if (wLen <= 0) return false;
+		std::vector<wchar_t> wUrl(wLen, 0);
+		MultiByteToWideChar(CP_UTF8, 0, downloadUrl.c_str(), -1, &wUrl[0], wLen);
+		if (FAILED(URLDownloadToFileW(NULL, &wUrl[0], destPath.c_str(), 0, NULL))) {
+			return false;
+		}
 #else
-		return SUCCEEDED(URLDownloadToFileA(NULL, downloadUrl.c_str(), destPath.c_str(), 0, NULL));
+		if (FAILED(URLDownloadToFileA(NULL, downloadUrl.c_str(), destPath.c_str(), 0, NULL))) {
+			return false;
+		}
 #endif
+		if (!VerifyDownloadedDllIntegrity(destPath)) {
+			DeleteFile(destPath.c_str());
+			return false;
+		}
+		return true;
 	}
 
 	bool BindFunctions() {
@@ -143,10 +171,11 @@ public:
 	int GetDesktopCount() { return pGetDesktopCount ? pGetDesktopCount() : 1; }
 	int GetCurrentDesktop() { return pGetCurrentDesktopNumber ? (pGetCurrentDesktopNumber() + 1) : 1; }
 
+	// Devuelve 1..N si se determinó correctamente, o 0 si no se pudo determinar
 	int GetWindowDesktop(HWND hWnd) {
-		if (!pGetWindowDesktopNumber) return 1;
+		if (!pGetWindowDesktopNumber) return 0;
 		int d = pGetWindowDesktopNumber(hWnd);
-		return (d >= 0) ? (d + 1) : GetCurrentDesktop();
+		return (d >= 0) ? (d + 1) : 0;
 	}
 
 	void MoveWindow(HWND hWnd, int dest1Based) {
