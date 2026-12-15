@@ -4,12 +4,17 @@
 #define IDC_STATIC (-1)
 #endif
 
-// Opción persistente para Dexpot
+// IDs de opciones persistentes en Dexpot SDK
+#define OPT_RULES_STRING        1
+#define OPT_AUTO_APPLY          2
+#define OPT_DEDUPLICATE         3
+#define OPT_GROUPY_AWARE        4
+#define OPT_LANGUAGE            5
 #define OPT_APPLY_STARTUP       6
 
 // Hotkeys registrables en Dexpot SDK
-#define HOTKEY_APPLY_RULES      1
-#define HOTKEY_SHOW_CONFIG      2
+#define HOTKEY_APPLY_RULES      10
+#define HOTKEY_SHOW_CONFIG      11
 
 // Iconos propios incrustados (IDI_APP_ICON = 100 para ser el icono principal del .exe)
 #define IDI_APP_ICON            100
