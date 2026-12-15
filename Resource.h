@@ -67,6 +67,7 @@
 #define IDC_CHK_APPLY_STARTUP   1018
 #define IDC_COMBO_PROFILE       1019
 #define IDC_BTN_SNAPSHOT        1020
+#define IDC_CHK_ENABLE_LOG      1021
 
 // Controles Diálogo Captura
 #define IDC_LIST_OPEN_WINDOWS   2001
@@ -171,3 +172,4 @@
 #define IDS_EXPORT_OK           4064
 #define IDS_IMPORT_OK           4065
 #define IDS_FILE_ERR            4066
+#define IDS_CHK_ENABLE_LOG      4067
