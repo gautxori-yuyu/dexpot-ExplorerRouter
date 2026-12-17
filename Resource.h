@@ -11,6 +11,7 @@
 #define OPT_GROUPY_AWARE        4
 #define OPT_LANGUAGE            5
 #define OPT_APPLY_STARTUP       6
+#define OPT_SIGNATURES_STRING   7
 
 // Hotkeys registrables en Dexpot SDK
 #define HOTKEY_APPLY_RULES      10

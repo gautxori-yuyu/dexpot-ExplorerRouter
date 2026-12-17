@@ -6,6 +6,7 @@
 #include <bcrypt.h>
 #include <string>
 #include <vector>
+#include <objbase.h>
 #include "dexpot.h"
 
 #pragma comment(lib, "wininet.lib")
@@ -68,6 +69,23 @@ private:
 		PathRemoveFileSpec(path);
 		PathAppend(path, _T("VirtualDesktopAccessor.dll"));
 		return tstring(path);
+	}
+    
+	typedef GUID (*FnGetDesktopId)(int);
+	FnGetDesktopId pGetDesktopId;
+
+	tstring FormatGuid(const GUID& g) {
+		WCHAR wBuf[64] = { 0 };
+		if (StringFromGUID2(g, wBuf, 64) > 0) {
+#ifdef UNICODE
+			return tstring(wBuf);
+#else
+			char aBuf[64] = { 0 };
+			WideCharToMultiByte(CP_ACP, 0, wBuf, -1, aBuf, 64, NULL, NULL);
+			return tstring(aBuf);
+#endif
+		}
+		return _T("");
 	}
 
 	bool IsWindows11OrGreater() {
@@ -193,6 +211,8 @@ private:
 		pIsPinnedWindow = (FnIsPinnedWindow)GetProcAddress(hDll, "IsPinnedWindow");
 		pRegisterPostMessageHook = (FnRegisterPostMessageHook)GetProcAddress(hDll, "RegisterPostMessageHook");
 		pUnregisterPostMessageHook = (FnUnregisterPostMessageHook)GetProcAddress(hDll, "UnregisterPostMessageHook");
+		pGetDesktopId = (FnGetDesktopId)GetProcAddress(hDll, "GetDesktopId");
+
 		return (pGetDesktopCount && pGetCurrentDesktopNumber && pGetWindowDesktopNumber && pMoveWindowToDesktopNumber);
 	}
 
@@ -226,7 +246,7 @@ public:
 		pGetDesktopCount(NULL), pGetCurrentDesktopNumber(NULL),
 		pGetWindowDesktopNumber(NULL), pMoveWindowToDesktopNumber(NULL), pGoToDesktopNumber(NULL),
 		pGetDesktopName(NULL), pIsPinnedWindow(NULL), pRegisterPostMessageHook(NULL),
-		pUnregisterPostMessageHook(NULL) {}
+		pUnregisterPostMessageHook(NULL), pGetDesktopId(NULL) {}
 
 	~WinNativeBackend() {
 		UnregisterDesktopHook();
@@ -281,6 +301,40 @@ public:
 				REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
 				hRegEvent, TRUE);
 		}
+	}
+    
+	tstring GetDesktopGuid(int index1Based) {
+		if (index1Based <= 0) return _T("");
+		int idx0 = index1Based - 1;
+
+		// 1. Intento primario: leer bloque de 16 bytes desde VirtualDesktopIDs en el Registro (Win 10 y Win 11)
+		HKEY hKey = NULL;
+		if (RegOpenKeyEx(HKEY_CURRENT_USER,
+			_T("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops"),
+			0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+			DWORD type = 0, dataSize = 0;
+			if (RegQueryValueEx(hKey, _T("VirtualDesktopIDs"), NULL, &type, NULL, &dataSize) == ERROR_SUCCESS &&
+				type == REG_BINARY && dataSize >= (DWORD)((idx0 + 1) * sizeof(GUID))) {
+				std::vector<BYTE> buf(dataSize);
+				if (RegQueryValueEx(hKey, _T("VirtualDesktopIDs"), NULL, NULL, &buf[0], &dataSize) == ERROR_SUCCESS) {
+					GUID g;
+					memcpy(&g, &buf[idx0 * sizeof(GUID)], sizeof(GUID));
+					RegCloseKey(hKey);
+					return FormatGuid(g);
+				}
+			}
+			RegCloseKey(hKey);
+		}
+
+		// 2. Fallback: VirtualDesktopAccessor.dll -> GetDesktopId(idx0)
+		if (pGetDesktopId) {
+			GUID g = pGetDesktopId(idx0);
+			GUID emptyGuid = { 0 };
+			if (memcmp(&g, &emptyGuid, sizeof(GUID)) != 0) {
+				return FormatGuid(g);
+			}
+		}
+		return _T("");
 	}
 
 	int GetDesktopCount() { return pGetDesktopCount ? pGetDesktopCount() : 1; }
