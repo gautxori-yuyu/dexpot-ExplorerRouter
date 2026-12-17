@@ -13,13 +13,15 @@
 
 typedef std::basic_string<TCHAR> tstring;
 
-// Mensajes enviados por VirtualDesktopAccessor.dll mediante RegisterPostMessageHook
+// Mensaje único enviado por VirtualDesktopAccessor.dll mediante RegisterPostMessageHook
+// wParam = índice escritorio anterior (0-based), lParam = índice escritorio actual (0-based)
 #define WM_VDA_HOOK_BASE        (WM_APP + 200)
 #define WM_VDA_DESKTOP_CREATED  (WM_VDA_HOOK_BASE + 0)
 #define WM_VDA_DESKTOP_DESTROYED (WM_VDA_HOOK_BASE + 1)
 #define WM_VDA_DESKTOP_MOVED    (WM_VDA_HOOK_BASE + 3)
 #define WM_VDA_DESKTOP_RENAMED  (WM_VDA_HOOK_BASE + 4)
-#define WM_VDA_DESKTOP_CHANGED  (WM_VDA_HOOK_BASE + 5)
+// #define WM_VDA_DESKTOP_CHANGED  (WM_VDA_HOOK_BASE + 5)
+#define WM_VDA_DESKTOP_CHANGED  (WM_APP + 200)
 
 // Comprueba si el SO tiene el gestor de escritorios virtuales estándar (Windows 10/11)
 inline bool HasStandardVirtualDesktops() {
@@ -37,6 +39,8 @@ class WinNativeBackend {
 private:
 	HMODULE hDll;
 	HWND    hHookListener;
+	HANDLE  hRegEvent;
+	HKEY    hVdKey;
 
 	typedef int (*FnGetDesktopCount)();
 	typedef int (*FnGetCurrentDesktopNumber)();
@@ -192,8 +196,34 @@ private:
 		return (pGetDesktopCount && pGetCurrentDesktopNumber && pGetWindowDesktopNumber && pMoveWindowToDesktopNumber);
 	}
 
+	void InitRegistryWatcher() {
+		CloseRegistryWatcher();
+		if (RegOpenKeyEx(HKEY_CURRENT_USER,
+			_T("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops"),
+			0, KEY_NOTIFY, &hVdKey) == ERROR_SUCCESS) {
+			hRegEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+			if (hRegEvent) {
+				RegNotifyChangeKeyValue(hVdKey, TRUE,
+					REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+					hRegEvent, TRUE);
+			}
+		}
+	}
+
+	void CloseRegistryWatcher() {
+		if (hRegEvent) {
+			CloseHandle(hRegEvent);
+			hRegEvent = NULL;
+		}
+		if (hVdKey) {
+			RegCloseKey(hVdKey);
+			hVdKey = NULL;
+		}
+	}
+
 public:
-	WinNativeBackend() : hDll(NULL), hHookListener(NULL), pGetDesktopCount(NULL), pGetCurrentDesktopNumber(NULL),
+	WinNativeBackend() : hDll(NULL), hHookListener(NULL), hRegEvent(NULL), hVdKey(NULL),
+		pGetDesktopCount(NULL), pGetCurrentDesktopNumber(NULL),
 		pGetWindowDesktopNumber(NULL), pMoveWindowToDesktopNumber(NULL), pGoToDesktopNumber(NULL),
 		pGetDesktopName(NULL), pIsPinnedWindow(NULL), pRegisterPostMessageHook(NULL),
 		pUnregisterPostMessageHook(NULL) {}
@@ -228,14 +258,28 @@ public:
 	void RegisterDesktopHook(HWND hListenerWnd) {
 		if (pRegisterPostMessageHook && hListenerWnd && IsWindow(hListenerWnd)) {
 			hHookListener = hListenerWnd;
-			pRegisterPostMessageHook(hListenerWnd, WM_VDA_HOOK_BASE);
+			pRegisterPostMessageHook(hListenerWnd, WM_VDA_DESKTOP_CHANGED);
 		}
+		InitRegistryWatcher();
 	}
 
 	void UnregisterDesktopHook() {
+		CloseRegistryWatcher();
 		if (pUnregisterPostMessageHook && hHookListener) {
 			pUnregisterPostMessageHook(hHookListener);
 			hHookListener = NULL;
+		}
+	}
+
+	HANDLE GetRegistryChangeEvent() const {
+		return hRegEvent;
+	}
+
+	void RearmRegistryWatcher() {
+		if (hVdKey && hRegEvent) {
+			RegNotifyChangeKeyValue(hVdKey, TRUE,
+				REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+				hRegEvent, TRUE);
 		}
 	}
 
