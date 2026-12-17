@@ -90,6 +90,9 @@
 #define WM_TRAYICON             (WM_USER + 101)
 #define CLI_COPYDATA_MAGIC      0x4552434C
 
+// Timer ID para refresco diferido del diálogo de captura
+#define TIMER_CAPTURE_REFRESH 4
+
 // Comandos de menú bandeja y menús contextuales
 #define IDM_TRAY_CONFIG         6001
 #define IDM_TRAY_APPLY          6002
@@ -105,7 +108,7 @@
 // Desplazamiento para cadenas en inglés (ID Español + 1000)
 #define LANG_OFFSET_EN          1000
 
-// Cadenas de recursos (Español: 4001..4067 | Inglés: 5001..5067)
+// Cadenas de recursos (Español: 4001..4068 | Inglés: 5001..5068)
 #define IDS_APP_TITLE           4001
 #define IDS_BTN_ADD             4002
 #define IDS_BTN_UPDATE          4003
@@ -177,3 +180,6 @@
 #define IDS_IMPORT_OK           4065
 #define IDS_FILE_ERR            4066
 #define IDS_CHK_ENABLE_LOG      4067
+#define IDS_BTN_MERGE           4068
+#define IDS_MSG_RULES_NEED_REVIEW       4069
+

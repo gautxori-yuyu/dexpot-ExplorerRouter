@@ -2,23 +2,28 @@
 #include <windows.h>
 #include <tchar.h>
 #include <shlwapi.h>
-#include <urlmon.h>
 #include <wininet.h>
 #include <bcrypt.h>
 #include <string>
 #include <vector>
 #include "dexpot.h"
 
-#pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "bcrypt.lib")
 
 typedef std::basic_string<TCHAR> tstring;
 
+// Mensajes enviados por VirtualDesktopAccessor.dll mediante RegisterPostMessageHook
+#define WM_VDA_HOOK_BASE        (WM_APP + 200)
+#define WM_VDA_DESKTOP_CREATED  (WM_VDA_HOOK_BASE + 0)
+#define WM_VDA_DESKTOP_DESTROYED (WM_VDA_HOOK_BASE + 1)
+#define WM_VDA_DESKTOP_MOVED    (WM_VDA_HOOK_BASE + 3)
+#define WM_VDA_DESKTOP_RENAMED  (WM_VDA_HOOK_BASE + 4)
+#define WM_VDA_DESKTOP_CHANGED  (WM_VDA_HOOK_BASE + 5)
+
 // Comprueba si el SO tiene el gestor de escritorios virtuales estándar (Windows 10/11)
 inline bool HasStandardVirtualDesktops() {
 	HKEY hKey = NULL;
-	// CLSID de IVirtualDesktopManager (presente en Windows 10 y Windows 11, ausente en Windows 7/8)
 	LONG res = RegOpenKeyEx(HKEY_CLASSES_ROOT,
 		_T("CLSID\\{AA509086-5CA9-4C25-8F95-589D3C07B48A}"), 0, KEY_READ, &hKey);
 	if (res == ERROR_SUCCESS) {
@@ -31,6 +36,8 @@ inline bool HasStandardVirtualDesktops() {
 class WinNativeBackend {
 private:
 	HMODULE hDll;
+	HWND    hHookListener;
+
 	typedef int (*FnGetDesktopCount)();
 	typedef int (*FnGetCurrentDesktopNumber)();
 	typedef int (*FnGetWindowDesktopNumber)(HWND);
@@ -38,6 +45,8 @@ private:
 	typedef void (*FnGoToDesktopNumber)(int);
 	typedef int (*FnGetDesktopName)(int, unsigned char*, size_t);
 	typedef int (*FnIsPinnedWindow)(HWND);
+	typedef int (*FnRegisterPostMessageHook)(HWND, UINT);
+	typedef int (*FnUnregisterPostMessageHook)(HWND);
 
 	FnGetDesktopCount pGetDesktopCount;
 	FnGetCurrentDesktopNumber pGetCurrentDesktopNumber;
@@ -46,6 +55,8 @@ private:
 	FnGoToDesktopNumber pGoToDesktopNumber;
 	FnGetDesktopName pGetDesktopName;
 	FnIsPinnedWindow pIsPinnedWindow;
+	FnRegisterPostMessageHook pRegisterPostMessageHook;
+	FnUnregisterPostMessageHook pUnregisterPostMessageHook;
 
 	tstring GetDllPath() {
 		TCHAR path[MAX_PATH] = { 0 };
@@ -55,32 +66,27 @@ private:
 		return tstring(path);
 	}
 
+	bool IsWindows11OrGreater() {
+		HKEY hKey = NULL;
+		DWORD buildNum = 0;
+		if (RegOpenKeyEx(HKEY_LOCAL_MACHINE,
+			_T("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"), 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+			TCHAR buf[32] = { 0 };
+			DWORD sz = sizeof(buf);
+			if (RegQueryValueEx(hKey, _T("CurrentBuildNumber"), NULL, NULL, (LPBYTE)buf, &sz) == ERROR_SUCCESS) {
+				buildNum = (DWORD)_ttoi(buf);
+			}
+			RegCloseKey(hKey);
+		}
+		return (buildNum >= 22000);
+	}
+
 	// Verifica que el archivo descargado sea un binario PE válido (cabecera MZ) y calcula su SHA-256
-	bool VerifyDownloadedDllIntegrity(const tstring& filePath) {
-		HANDLE hFile = CreateFile(filePath.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL,
-			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-		if (hFile == INVALID_HANDLE_VALUE) return false;
-
-		DWORD fileSize = GetFileSize(hFile, NULL);
-		if (fileSize == INVALID_FILE_SIZE || fileSize < 4096) {
-			CloseHandle(hFile);
+	bool VerifyDownloadedDllIntegrity(const std::vector<BYTE>& data) {
+		if (data.size() < 4096 || data[0] != 'M' || data[1] != 'Z') {
 			return false;
 		}
 
-		std::vector<BYTE> data(fileSize);
-		DWORD bytesRead = 0;
-		if (!ReadFile(hFile, &data[0], fileSize, &bytesRead, NULL) || bytesRead != fileSize) {
-			CloseHandle(hFile);
-			return false;
-		}
-		CloseHandle(hFile);
-
-		// Comprobar cabecera MZ para descartar páginas HTML de error o redirección
-		if (data[0] != 'M' || data[1] != 'Z') {
-			return false;
-		}
-
-		// Calcular SHA-256 mediante CNG (BCrypt) nativo de Windows
 		BCRYPT_ALG_HANDLE hAlg = NULL;
 		BCRYPT_HASH_HANDLE hHash = NULL;
 		bool hashOk = false;
@@ -91,7 +97,7 @@ private:
 			std::vector<BYTE> hash(hashLen, 0);
 
 			if (BCryptCreateHash(hAlg, &hHash, NULL, 0, NULL, 0, 0) >= 0) {
-				if (BCryptHashData(hHash, &data[0], fileSize, 0) >= 0 &&
+				if (BCryptHashData(hHash, (PUCHAR)&data[0], (ULONG)data.size(), 0) >= 0 &&
 					BCryptFinishHash(hHash, &hash[0], hashLen, 0) >= 0) {
 					hashOk = true;
 				}
@@ -102,24 +108,71 @@ private:
 		return hashOk;
 	}
 
+	// Descarga no bloqueante con timeout corto (4s) y escritura atómica (.tmp -> .dll)
 	bool DownloadLatestDll(const tstring& destPath) {
-		std::string downloadUrl = "https://github.com/Ciantic/VirtualDesktopAccessor/releases/latest/download/VirtualDesktopAccessor.dll";
+		LPCTSTR url = IsWindows11OrGreater()
+			? _T("https://github.com/Ciantic/VirtualDesktopAccessor/releases/latest/download/VirtualDesktopAccessor.dll")
+			: _T("https://github.com/Ciantic/VirtualDesktopAccessor/releases/download/2019-windows10/VirtualDesktopAccessor.dll");
 
-#ifdef UNICODE
-		int wLen = MultiByteToWideChar(CP_UTF8, 0, downloadUrl.c_str(), -1, NULL, 0);
-		if (wLen <= 0) return false;
-		std::vector<wchar_t> wUrl(wLen, 0);
-		MultiByteToWideChar(CP_UTF8, 0, downloadUrl.c_str(), -1, &wUrl[0], wLen);
-		if (FAILED(URLDownloadToFileW(NULL, &wUrl[0], destPath.c_str(), 0, NULL))) {
+		HINTERNET hInet = InternetOpen(_T("ExplorerRouter/1.0"), INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+		if (!hInet) return false;
+
+		DWORD timeoutMs = 4000;
+		InternetSetOption(hInet, INTERNET_OPTION_CONNECT_TIMEOUT, &timeoutMs, sizeof(timeoutMs));
+		InternetSetOption(hInet, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeoutMs, sizeof(timeoutMs));
+		InternetSetOption(hInet, INTERNET_OPTION_SEND_TIMEOUT, &timeoutMs, sizeof(timeoutMs));
+
+		HINTERNET hUrl = InternetOpenUrl(hInet, url, NULL, 0,
+			INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_SECURE, 0);
+		if (!hUrl) {
+			InternetCloseHandle(hInet);
 			return false;
 		}
-#else
-		if (FAILED(URLDownloadToFileA(NULL, downloadUrl.c_str(), destPath.c_str(), 0, NULL))) {
+
+		DWORD statusCode = 0, statusSize = sizeof(statusCode);
+		if (!HttpQueryInfo(hUrl, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &statusCode, &statusSize, NULL) ||
+			statusCode != 200) {
+			InternetCloseHandle(hUrl);
+			InternetCloseHandle(hInet);
 			return false;
 		}
-#endif
-		if (!VerifyDownloadedDllIntegrity(destPath)) {
-			DeleteFile(destPath.c_str());
+
+		std::vector<BYTE> buffer;
+		buffer.reserve(128 * 1024);
+		BYTE chunk[8192];
+		DWORD bytesRead = 0;
+
+		while (InternetReadFile(hUrl, chunk, sizeof(chunk), &bytesRead) && bytesRead > 0) {
+			buffer.insert(buffer.end(), chunk, chunk + bytesRead);
+			if (buffer.size() > 2 * 1024 * 1024) { // Límite de seguridad 2MB
+				buffer.clear();
+				break;
+			}
+		}
+
+		InternetCloseHandle(hUrl);
+		InternetCloseHandle(hInet);
+
+		if (!VerifyDownloadedDllIntegrity(buffer)) {
+			return false;
+		}
+
+		tstring tmpPath = destPath + _T(".tmp");
+		HANDLE hFile = CreateFile(tmpPath.c_str(), GENERIC_WRITE, 0, NULL,
+			CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (hFile == INVALID_HANDLE_VALUE) return false;
+
+		DWORD written = 0;
+		BOOL writeOk = WriteFile(hFile, &buffer[0], (DWORD)buffer.size(), &written, NULL);
+		CloseHandle(hFile);
+
+		if (!writeOk || written != buffer.size()) {
+			DeleteFile(tmpPath.c_str());
+			return false;
+		}
+
+		if (!MoveFileEx(tmpPath.c_str(), destPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+			DeleteFile(tmpPath.c_str());
 			return false;
 		}
 		return true;
@@ -134,15 +187,19 @@ private:
 		pGoToDesktopNumber = (FnGoToDesktopNumber)GetProcAddress(hDll, "GoToDesktopNumber");
 		pGetDesktopName = (FnGetDesktopName)GetProcAddress(hDll, "GetDesktopName");
 		pIsPinnedWindow = (FnIsPinnedWindow)GetProcAddress(hDll, "IsPinnedWindow");
+		pRegisterPostMessageHook = (FnRegisterPostMessageHook)GetProcAddress(hDll, "RegisterPostMessageHook");
+		pUnregisterPostMessageHook = (FnUnregisterPostMessageHook)GetProcAddress(hDll, "UnregisterPostMessageHook");
 		return (pGetDesktopCount && pGetCurrentDesktopNumber && pGetWindowDesktopNumber && pMoveWindowToDesktopNumber);
 	}
 
 public:
-	WinNativeBackend() : hDll(NULL), pGetDesktopCount(NULL), pGetCurrentDesktopNumber(NULL),
+	WinNativeBackend() : hDll(NULL), hHookListener(NULL), pGetDesktopCount(NULL), pGetCurrentDesktopNumber(NULL),
 		pGetWindowDesktopNumber(NULL), pMoveWindowToDesktopNumber(NULL), pGoToDesktopNumber(NULL),
-		pGetDesktopName(NULL), pIsPinnedWindow(NULL) {}
+		pGetDesktopName(NULL), pIsPinnedWindow(NULL), pRegisterPostMessageHook(NULL),
+		pUnregisterPostMessageHook(NULL) {}
 
 	~WinNativeBackend() {
+		UnregisterDesktopHook();
 		if (hDll) FreeLibrary(hDll);
 	}
 
@@ -166,6 +223,20 @@ public:
 			}
 		}
 		return false;
+	}
+
+	void RegisterDesktopHook(HWND hListenerWnd) {
+		if (pRegisterPostMessageHook && hListenerWnd && IsWindow(hListenerWnd)) {
+			hHookListener = hListenerWnd;
+			pRegisterPostMessageHook(hListenerWnd, WM_VDA_HOOK_BASE);
+		}
+	}
+
+	void UnregisterDesktopHook() {
+		if (pUnregisterPostMessageHook && hHookListener) {
+			pUnregisterPostMessageHook(hHookListener);
+			hHookListener = NULL;
+		}
 	}
 
 	int GetDesktopCount() { return pGetDesktopCount ? pGetDesktopCount() : 1; }
