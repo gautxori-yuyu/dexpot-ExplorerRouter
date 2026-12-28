@@ -12,6 +12,8 @@
 #define OPT_LANGUAGE            5
 #define OPT_APPLY_STARTUP       6
 #define OPT_SIGNATURES_STRING   7
+#define OPT_VISUAL_FX           8
+#define OPT_LOG_ENABLED         9
 
 // Hotkeys registrables en Dexpot SDK
 #define HOTKEY_APPLY_RULES      10
@@ -74,6 +76,7 @@
 #define IDC_COMBO_PROFILE       1019
 #define IDC_BTN_SNAPSHOT        1020
 #define IDC_CHK_ENABLE_LOG      1021
+#define IDC_CHK_VISUAL_FX       1022 
 
 // Controles Diálogo Captura
 #define IDC_LIST_OPEN_WINDOWS   2001
@@ -91,8 +94,9 @@
 #define WM_TRAYICON             (WM_USER + 101)
 #define CLI_COPYDATA_MAGIC      0x4552434C
 
-// Timer ID para refresco diferido del diálogo de captura
-#define TIMER_CAPTURE_REFRESH 4
+// Timer IDs
+// para refresco diferido del diálogo de captura
+#define TIMER_CAPTURE_REFRESH 7000
 
 // Comandos de menú bandeja y menús contextuales
 #define IDM_TRAY_CONFIG         6001
@@ -182,5 +186,11 @@
 #define IDS_FILE_ERR            4066
 #define IDS_CHK_ENABLE_LOG      4067
 #define IDS_BTN_MERGE           4068
-#define IDS_MSG_RULES_NEED_REVIEW       4069
+#define IDS_MSG_RULES_NEED_REVIEW  4069
+#define IDS_MSG_CLOSE_CURR_WIN  4070
+#define IDS_CHK_VISUAL_FX       4071
+#define IDS_CHK_VISUAL_FX_UNAVAIL  4072
 
+// Fase 3.0: aviso sobre el ajuste "Mostrar ruta completa" del Explorador
+#define IDS_MSG_EXPLORER_FULLPATH_TITLE  4073
+#define IDS_MSG_EXPLORER_FULLPATH_BODY   4074
