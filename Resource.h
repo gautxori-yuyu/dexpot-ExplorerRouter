@@ -98,6 +98,10 @@
 // para refresco diferido del diálogo de captura
 #define TIMER_CAPTURE_REFRESH 7000
 
+// hotkeys globales (solo modo standalone, no Dexpot)
+#define HOTKEY_GLOBAL_APPLY       7001
+#define HOTKEY_GLOBAL_SHOW_CONFIG 7002
+
 // Comandos de menú bandeja y menús contextuales
 #define IDM_TRAY_CONFIG         6001
 #define IDM_TRAY_APPLY          6002
