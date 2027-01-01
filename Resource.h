@@ -94,9 +94,8 @@
 #define WM_TRAYICON             (WM_USER + 101)
 #define CLI_COPYDATA_MAGIC      0x4552434C
 
-// Timer IDs
-// para refresco diferido del diálogo de captura
-#define TIMER_CAPTURE_REFRESH 7000
+// Unico temporizador: agrupa rafagas de eventos del Explorer
+#define TIMER_DEBOUNCE            7001
 
 // hotkeys globales (solo modo standalone, no Dexpot)
 #define HOTKEY_GLOBAL_APPLY       7001
